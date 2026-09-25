@@ -1,0 +1,16 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# data — regenerate, don't commit
+data/raw/
+data/*.XPT
+data/ground_truth.csv
+runs/*.jsonl
+
+# keep the fixture, it's small and shared
+!data/fixture_20.csv
+
+.DS_Store
