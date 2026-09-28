@@ -45,18 +45,43 @@ def linear_predictor(*, age, albumin, creatinine, glucose, crp,
 
 
 def mortality_score(xb):
-    """Step 2: the Gompertz transform. THIS is the step missing from 2018."""
+    """Step 2: the Gompertz transform. THIS is the step missing from 2018.
+
+    Saturates to exactly 1.0 in float for xb > ~-0.3. Kept for reporting;
+    do not feed it to rescale() — use log_one_minus_m() instead.
+    """
     return 1 - math.exp(-GOMPERTZ_LAMBDA * math.exp(xb) / GOMPERTZ_GAMMA)
 
 
+def log_one_minus_m(xb):
+    """ln(1 - M), computed directly. Exact, no cancellation."""
+    return -GOMPERTZ_LAMBDA * math.exp(xb) / GOMPERTZ_GAMMA
+
+
 def rescale(m):
-    """Step 3: mortality score -> years."""
+    """Step 3: mortality score -> years. Unstable for M near 1; kept to
+    document the published form."""
     return RESCALE_INTERCEPT + math.log(RESCALE_K * math.log(1 - m)) / RESCALE_DENOM
 
 
+# The Gompertz transform and the log-rescale cancel: PhenoAge is exactly
+# linear in xb. Verified identical to the published form wherever that form
+# is computable.
+_LINEAR_CONST = math.log(-RESCALE_K * GOMPERTZ_LAMBDA / GOMPERTZ_GAMMA)
+
+
+def phenoage_from_xb(xb):
+    """PhenoAge in years. Stable for all xb."""
+    return RESCALE_INTERCEPT + (_LINEAR_CONST + xb) / RESCALE_DENOM
+
+
+def years_per_unit(coefficient):
+    """Effect of a one-unit change in a marker, in years."""
+    return coefficient / RESCALE_DENOM
+
+
 def phenoage(**markers):
-    xb = linear_predictor(**markers)
-    return rescale(mortality_score(xb))
+    return phenoage_from_xb(linear_predictor(**markers))
 
 
 WORKED_EXAMPLE = dict(
@@ -66,10 +91,10 @@ WORKED_EXAMPLE = dict(
 
 if __name__ == "__main__":
     xb = linear_predictor(**WORKED_EXAMPLE)
-    m = mortality_score(xb)
-    pa = rescale(m)
+    pa = phenoage_from_xb(xb)
     print(f"xb       = {xb:.4f}")
-    print(f"M        = {m:.6f}")
+    print(f"ln(1-M)  = {log_one_minus_m(xb):.6e}")
     print(f"PhenoAge = {pa:.2f}")
+    print(f"glucose  = {years_per_unit(GLUCOSE_COEF):.3f} years per mmol/L")
     assert abs(pa - 32.7) < 0.1, f"expected ~32.7, got {pa:.2f}"
     print("OK")
