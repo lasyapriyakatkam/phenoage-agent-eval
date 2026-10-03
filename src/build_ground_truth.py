@@ -24,7 +24,7 @@ BASE = "https://wwwn.cdc.gov/Nchs/Data/Nhanes/Public/2009/DataFiles"
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
 OUT_PATH = Path(__file__).resolve().parent.parent / "data" / "ground_truth.csv"
 
-FILES = ["DEMO_F", "BIOPRO_F", "CBC_F", "CRP_F"]
+FILES = ["DEMO_F", "BIOPRO_F", "CBC_F", "CRP_F", "GLU_F"]
 
 # NHANES variable -> our column name.
 # Units already match what the formula expects; NHANES ships the SI
@@ -33,7 +33,7 @@ COLUMNS = {
     "RIDAGEYR": "age",         # years
     "LBDSALSI": "albumin",     # g/L
     "LBDSCRSI": "creatinine",  # umol/L
-    "LBDSGLSI": "glucose",     # mmol/L
+    "LBDGLUSI": "glucose",     # mmol/L  <- GLU_F, fasting plasma
     "LBXCRP": "crp",           # mg/dL
     "LBXLYPCT": "lymph_pct",   # %
     "LBXMCVSI": "mcv",         # fL
@@ -41,6 +41,8 @@ COLUMNS = {
     "LBXSAPSI": "alp",         # IU/L
     "LBXWBCSI": "wbc",         # 10^3/uL
 }
+
+MIN_FAST_HOURS = 8   # paper's criterion
 
 AGE_MIN, AGE_MAX = 20, 79   # RIDAGEYR top-codes 80+ as 80, so cut at 79
 
@@ -85,6 +87,12 @@ def build():
     for f in frames[1:]:
         df = df.merge(f, on="SEQN", how="inner")
     print(f"  merged: {len(df):,} rows")
+
+    # paper required >= 8h fast
+    before = len(df)
+    fast_hrs = df["PHAFSTHR"] + df["PHAFSTMN"].fillna(0) / 60
+    df = df[fast_hrs >= MIN_FAST_HOURS]
+    print(f"  fasted >={MIN_FAST_HOURS}h: {len(df):,} rows ({before - len(df):,} dropped)")
 
     missing = [c for c in COLUMNS if c not in df.columns]
     if missing:
