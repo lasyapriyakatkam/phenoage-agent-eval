@@ -143,8 +143,8 @@ def validate(df):
 
     from phenoage import WORKED_EXAMPLE
     pa = phenoage(**WORKED_EXAMPLE)
-    ok = abs(pa - 32.7) < 0.1
-    print(f"  worked example: {pa:.2f} (expect ~32.72) {'PASS' if ok else 'FAIL'}")
+    ok = abs(pa - 30.93) < 0.1
+    print(f"  worked example: {pa:.2f} (expect ~30.93) {'PASS' if ok else 'FAIL'}")
     assert ok, "formula is wrong — fix phenoage.py first"
 
     # unit check: order-of-magnitude bands, the real test

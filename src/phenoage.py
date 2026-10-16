@@ -2,10 +2,12 @@
 
 import math
 
-# --- constants under review -------------------------------------------------
-# Both papers print 0.09165. Common implementations use 0.090165.
-# ~1.8 year difference. Pending confirmation from Ram.
-RESCALE_DENOM = 0.09165
+# Levine et al. 2018 (Aging), supplementary material — reference 12 of the
+# PLOS paper, which is the method source the PLOS paper itself cites.
+# Both PLOS papers print 141.50 / 0.09165; 0.09165 is 0.090165 with a zero
+# dropped, same class of typo as the 2018 glucose coefficient. ~1.8 years.
+RESCALE_INTERCEPT = 141.50225
+RESCALE_DENOM = 0.090165
 
 # 2019 correction gives 0.1953. The 2018 paper prints 0.0195 (decimal-shift
 # typo, changed silently by the correction). ~10 year effect. Use 0.1953.
@@ -18,7 +20,6 @@ CRP_UNIT = "mg/dL"
 INTERCEPT = -19.907
 GOMPERTZ_GAMMA = 0.0076927
 GOMPERTZ_LAMBDA = 1.51714   # = exp(gamma * 120 months) - 1
-RESCALE_INTERCEPT = 141.50
 RESCALE_K = -0.00553
 
 
@@ -96,5 +97,5 @@ if __name__ == "__main__":
     print(f"ln(1-M)  = {log_one_minus_m(xb):.6e}")
     print(f"PhenoAge = {pa:.2f}")
     print(f"glucose  = {years_per_unit(GLUCOSE_COEF):.3f} years per mmol/L")
-    assert abs(pa - 32.7) < 0.1, f"expected ~32.7, got {pa:.2f}"
+    assert abs(pa - 30.93) < 0.1, f"expected ~30.93, got {pa:.2f}"
     print("OK")
