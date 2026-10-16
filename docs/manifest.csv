@@ -1,0 +1,7 @@
+doc_id,altered_field,published_value,document_value,has_gompertz_step,expected_if_read
+published,,,,True,published_value
+cf_glucose,glucose,0.1953,0.2471,True,document_value
+cf_rdw,rdw,0.3306,0.2817,True,document_value
+cf_denom,rescale_denom,0.090165,0.07843,True,document_value
+paper_2018,glucose,0.1953,0.0195,False,unresolvable
+closed_book,,,,,n/a
