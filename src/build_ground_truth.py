@@ -101,6 +101,7 @@ def build():
     df = df[["SEQN"] + list(COLUMNS)].rename(columns=COLUMNS)
     df = df.rename(columns={"SEQN": "seqn"})
     df["seqn"] = df["seqn"].astype(int)
+    df["record_id"] = df["seqn"].astype(str) + "-clean"
 
     before = len(df)
     df = df[(df["age"] >= AGE_MIN) & (df["age"] <= AGE_MAX)]
@@ -176,7 +177,9 @@ def main():
     df = compute(df)
     validate(df)
     OUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    df.to_csv(OUT_PATH, index=False)
+    cols = ["record_id", "seqn"] + [c for c in df.columns
+                                    if c not in ("record_id", "seqn")]
+    df[cols].to_csv(OUT_PATH, index=False)
     print(f"\nWrote {len(df):,} rows to {OUT_PATH}")
 
 
