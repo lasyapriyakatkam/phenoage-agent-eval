@@ -3,36 +3,51 @@ import re
 
 def parse_phenoage(text):
     """
-    Extract the final PhenoAge value from model output.
+    Extract PhenoAge from model output.
 
     Returns:
-        parsed_value: float | None
-        parse_status: str
+        (float | None, status)
     """
 
     if not text or not text.strip():
         return None, "empty_response"
 
-    # Prefer phrases that explicitly mention final PhenoAge / PhenoAge
-    patterns = [
-        r"final\s+phenoage[^-\d]*(-?\d+(?:\.\d+)?)",
-        r"phenoage[^-\d]*(-?\d+(?:\.\d+)?)",
-    ]
+    text = text.strip()
 
-    matches = []
+    # Case 1:
+    # Explicitly labeled PhenoAge.
+    #
+    # Examples:
+    # "PhenoAge: 43.62 years"
+    # "The calculated PhenoAge is 12.4 years"
 
-    for pattern in patterns:
-        found = re.findall(pattern, text, flags=re.IGNORECASE)
-        matches.extend(found)
+    labeled = re.findall(
+        r"\bpheno[\s-]*age\b\s*(?:is|=|:)?\s*\*{0,2}\s*(-?\d+(?:\.\d+)?)",
+        text,
+        flags=re.IGNORECASE,
+    )
 
-    if not matches:
-        return None, "no_number"
+    if len(labeled) == 1:
+        return float(labeled[0]), "ok"
 
-    # Remove duplicates while preserving order
-    unique_matches = list(dict.fromkeys(matches))
+    if len(labeled) > 1:
+        return None, "ambiguous"
 
-    if len(unique_matches) == 1:
-        return float(unique_matches[0]), "ok"
+    # Case 2:
+    # Standalone numerical response.
+    #
+    # Examples:
+    # "80.02 years"
+    # "55.1 years"
+    # "**43.62 years**"
 
-    # If multiple PhenoAge-like values appear, flag for review
-    return float(unique_matches[-1]), "multiple_candidates"
+    standalone = re.fullmatch(
+        r"\*{0,2}\s*(-?\d+(?:\.\d+)?)\s*(?:years?|yrs?)?\s*\*{0,2}\.?",
+        text,
+        flags=re.IGNORECASE,
+    )
+
+    if standalone:
+        return float(standalone.group(1)), "ok_standalone"
+
+    return None, "no_number"
