@@ -9,6 +9,7 @@ data/raw/
 data/*.XPT
 data/ground_truth.csv
 runs/*.jsonl
+!runs/pilot_20_raw_responses.jsonl
 
 # keep the fixture, it's small and shared
 !data/fixture_20.csv
