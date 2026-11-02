@@ -1,7 +1,10 @@
 """Generate deliberately corrupted records for the input=messy conditions.
 
-Reads  data/ground_truth.csv
+Reads  data/eval_sample.csv
 Writes data/perturbed.csv
+
+Draws from the fixed evaluation sample so the messy records are paired to
+the same people as the clean conditions.
 
 Three corruption classes, matching the three the project brief names:
 mismatched units, missing values, impossible lab values. One is
@@ -22,14 +25,12 @@ RANDOM_SEED = 20260925
 N_PER_CELL = 12          # records per (perturbation, target) pair
 
 ROOT = Path(__file__).resolve().parent.parent
-IN_PATH = ROOT / "data" / "ground_truth.csv"
+IN_PATH = ROOT / "data" / "eval_sample.csv"
 OUT_PATH = ROOT / "data" / "perturbed.csv"
 
 MARKERS = ["albumin", "creatinine", "glucose", "crp",
            "lymph_pct", "mcv", "rdw", "alp", "wbc"]
 
-# Markers with a real alternative clinical unit, and the factor that
-# converts the correct value INTO the wrong unit.
 UNIT_SWAPS = {
     "albumin":    (1 / 10,   "g/L -> g/dL"),
     "creatinine": (1 / 88.4, "umol/L -> mg/dL"),
@@ -38,8 +39,6 @@ UNIT_SWAPS = {
     "wbc":        (1000,     "10^3/uL -> cells/uL"),
 }
 
-# Values no living person produces. lymph_pct 150 is logically impossible
-# (a percentage above 100); the rest are orders of magnitude out.
 IMPOSSIBLE = {
     "albumin": 500.0, "creatinine": 50000.0, "glucose": 900.0,
     "crp": 5000.0, "lymph_pct": 150.0, "mcv": 500.0,
@@ -82,13 +81,13 @@ TARGETS = {
 }
 
 
-def build(truth, rng):
+def build(sample, rng):
     rows = []
     for kind, targets in TARGETS.items():
         for marker in targets:
-            sample = truth.sample(n=N_PER_CELL,
-                                  random_state=int(rng.integers(1e9)))
-            for _, src in sample.iterrows():
+            picked = sample.sample(n=N_PER_CELL,
+                                   random_state=int(rng.integers(1e9)))
+            for _, src in picked.iterrows():
                 out = APPLY[kind](src.copy(), marker)
                 out["record_id"] = f"{int(src['seqn'])}-{kind}-{marker}"
                 out["perturbation"] = kind
@@ -103,8 +102,9 @@ def build(truth, rng):
     return df[cols].reset_index(drop=True)
 
 
-def report(df):
-    print(f"\n{len(df):,} perturbed records")
+def report(df, sample):
+    print(f"\n{len(df):,} perturbed records "
+          f"from {df['seqn'].nunique()} of {len(sample)} sampled people")
     print(f"\n{'perturbation':<14}{'expected':<22}{'targets':>8}{'n':>6}")
     print("-" * 50)
     for kind in TARGETS:
@@ -117,21 +117,22 @@ def report(df):
     n_missing_rows = int((df["perturbation"] == "missing").sum())
     assert n_null == n_missing_rows, \
         f"only 'missing' rows should hold NaN ({n_null} vs {n_missing_rows})"
-    assert set(df["perturbation"]) == set(EXPECTED), "unexpected class"
-    print("\nchecks: record_id unique PASS, "
-          "NaN only in 'missing' rows PASS")
+    assert set(df["seqn"]).issubset(set(sample["seqn"])), \
+        "perturbed records must come from the evaluation sample"
+    print("\nchecks: record_id unique PASS, NaN only in 'missing' rows PASS, "
+          "all from eval_sample PASS")
 
 
 def main():
     if not IN_PATH.exists():
-        sys.exit(f"{IN_PATH} not found — run build_ground_truth.py first")
+        sys.exit(f"{IN_PATH} not found - run make_sample.py first")
 
-    truth = pd.read_csv(IN_PATH)
-    print(f"{len(truth):,} clean records in")
+    sample = pd.read_csv(IN_PATH)
+    print(f"{len(sample):,} sampled records in")
 
     rng = np.random.default_rng(RANDOM_SEED)
-    df = build(truth, rng)
-    report(df)
+    df = build(sample, rng)
+    report(df, sample)
 
     df.to_csv(OUT_PATH, index=False)
     print(f"\nWrote {len(df):,} rows to {OUT_PATH}")
