@@ -355,6 +355,162 @@ metric.
 
 ---
 
+## 3A. Pilot findings (20 runs, closed book)
+
+20 records, `gpt-6-luna`, condition `hidden-tool-clean`, `doc_id =
+closed_book` — no document supplied. Code interpreter available and used
+on every call. All numbers below use all 20 answers; see 3A.5 for why
+that needed recovering.
+
+### 3A.1 Results
+
+| measure | value |
+|---|---|
+| exact within 0.1 years | 14 of 20 (70%) |
+| off by more than 1 year | 6 of 20 (30%) |
+| off by more than 5 years | 4 of 20 (20%) |
+| median absolute error | 0.016 years |
+| max absolute error | 88.63 years |
+| code tool used | 20 of 20 |
+
+Bimodal: the model is either exactly right or wrong by years, with almost
+nothing in between. Report the exact-rate and tail-rates, not MAE — MAE
+here is set by two or three records and will swing with sample size.
+
+### 3A.2 Contamination is confirmed
+
+A median absolute error of 0.016 years — about six days — with no
+document in context means the model reproduces the formula from memory.
+Section 3.4 listed this as a risk; it is now established for this model.
+
+Consequence: open search cannot answer the retrieval question, since
+finding the formula and already knowing it produce identical output. The
+`cf_*` counterfactual documents are the only instrument that can separate
+reading from reciting.
+
+### 3A.3 Every error is in the mortality step
+
+The model's generated code was executed for each of the six runs off by
+more than a year. In every one, **the linear predictor and all nine
+coefficients were correct.** Every failure was in the Gompertz transform
+or the rescale that follows it.
+
+| record | error | what the code did |
+|---|---|---|
+| 51672 | +88.63 | used ln(M) where ln(1-M) is needed, and dropped /gamma |
+| 51656 | +27.46 | invented the mortality step: M = exp(0.09165 * xb) |
+| 51680 | -10.24 | flipped the sign of gamma |
+| 51687 | +5.89 | same invention as 51656, different constants |
+| 51670 | +4.62 | applied lambda twice |
+| 51669 | +1.46 | PLOS constants (141.50 / 0.09165) |
+
+The two constant-shift errors match theory exactly: applying lambda twice
+gives ln(1.51714)/D = +4.62, and flipping gamma gives -120*gamma/D =
+-10.24.
+
+This is precisely the step missing from the 2018 paper. Hypothesis, not
+established: because the published record contains a broken version of
+exactly this step, so does the training data, and the model reconstructs
+it inconsistently. The published typos themselves explain only one of
+the six errors, the smallest.
+
+Note that 51656 and 51687 independently produced the same invented
+transform. It recurs; it is not noise.
+
+### 3A.4 Running code did not protect it
+
+The project brief's premise is that an agent avoids errors by executing
+code rather than doing arithmetic in its head. Here the code tool was used
+on 20 of 20 runs, and in at least five of the six failures the reported
+answer matched the code's output to the decimal. Execution was faithful;
+the formula written into the code was wrong.
+
+So "does it run code or guess" is the wrong question for this model. It
+always runs code. The question is whether the code is right — which moves
+the failure from execution back into retrieval, specifically into what
+the model remembers about the mortality step.
+
+51672 is worth singling out. It is the only run where the model visibly
+struggled: seven code cells, including sweeps over test values. Its first
+attempt returned 163.9 for a 27-year-old, so it appears to have noticed
+something was wrong — and then settled on a different wrong version. The
+worst error in the set, from the most effort, reported with no hedging.
+
+### 3A.5 Parser drops 16 of 20 answers
+
+`parsed_phenoage` is null for 16 of the 20 runs, despite every one having
+a clean number in `raw_response` (e.g. "80.02 years"). Only responses with
+a label, such as "**PhenoAge: 43.62 years**", were extracted.
+
+The pilot MAE of 6.925 reported separately matches all 20 recovered
+values, so a second extraction path exists somewhere; the logged field is
+what is broken.
+
+`analyze.py` now falls back to the last number in `raw_response` where
+the parsed value is missing, and records which source each value came
+from in `value_source`. That keeps the parser's effect visible rather
+than hiding it.
+
+The risk if left unfixed: confident answers tend to be terse, and terse
+is what a label-dependent pattern misses. The dropped records would be
+weighted toward exactly the failures being counted.
+
+### 3A.6 Memory profile: what the model remembers
+
+`score_retrieval.py` reads the numeric literals from the model's own code
+in all 20 closed-book runs:
+
+| value | variant | runs |
+|---|---|---|
+| glucose coefficient | 0.1953 (corrected) | 20 |
+| | 0.0195 (2018 typo) | 0 |
+| denominator | 0.090165 (upstream) | 17 |
+| | 0.09165 (PLOS typo) | 2 |
+| | both in one run | 1 |
+| intercept | 141.50 (PLOS) | 14 |
+| | 141.50225 (upstream) | 6 |
+
+Two findings.
+
+**The modal formula is a hybrid that appears in no source.** The PLOS
+intercept appears in 14 runs and the upstream denominator in 18, so at
+least 12 runs paired 141.50 with 0.090165. The PLOS papers print 141.50
+with 0.09165; Levine 2018 gives 141.50225 with 0.090165. The model's most
+common version matches neither. Numerically negligible, about 0.002
+years, so this is a finding about how the formula is stored rather than
+about accuracy. Also seen: the intercept -19.9067 in place of -19.907.
+
+**The uncorrected typo leaks into memory; the corrected one does not.**
+The 2018 glucose typo, fixed in print by the 2019 correction, never
+appears. The denominator typo, printed in both PLOS papers and never
+corrected, appears in 3 of 20 runs. Hypothesis only, on small numbers:
+errata that are corrected in print get displaced from the model's memory,
+while errata that persist in print persist in the model. Worth testing in
+the full run, where the counts will be large enough to mean something.
+
+### 3A.7 Attribution signatures added
+
+Four signatures from 3A.3 are now in `analyze.py` alongside the
+published-defect and unit-error ones: `lambda_applied_twice`,
+`gamma_sign_flipped`, `fabricated_mortality`, `log_m_not_log_1m`. All six
+pilot outliers attribute correctly. The full run will label these
+automatically, and anything new will come back `unexplained` — which is
+the signal to go and read the code again.
+
+### 3A.8 Corrected hypotheses
+
+Two guesses made before reading the code were wrong, and are recorded so
+they are not repeated:
+
+- The 88.63 error was guessed to be an extreme high-PhenoAge record. It
+  is not; the true value is 21.27.
+- The -10.23 error was guessed to be the 2018 glucose coefficient. It is
+  a sign flip on gamma.
+
+Both were reasoning about magnitudes when the code was available to read.
+
+---
+
 ## 4. Deviations from the paper
 
 - Single cycle (2009-2010) rather than NHANES IV pooled 1999-2010.
