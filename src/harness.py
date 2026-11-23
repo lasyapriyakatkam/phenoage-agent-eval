@@ -174,7 +174,7 @@ def load_completed_runs():
 
 def run_one(record):
 
-    prompt = build_prompt(record)
+    prompt = record.get("prompt") or build_prompt(record)
 
     run_id = str(uuid.uuid4())
 
@@ -373,6 +373,33 @@ def append_log(log_entry):
 # Load and validate data
 # --------------------------------------------------
 
+def load_pilot_data(path):
+    records = []
+
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+
+            entry = json.loads(line)
+
+            if not entry.get("record_id"):
+                raise ValueError("Pilot record missing record_id")
+
+            if not entry.get("prompt"):
+                raise ValueError("Pilot record missing prompt")
+
+            records.append({
+                "record_id": entry["record_id"],
+                "seqn": entry["seqn"],
+                "prompt": entry["prompt"],
+            })
+
+    if len({r["record_id"] for r in records}) != len(records):
+        raise ValueError("Duplicate pilot record IDs")
+
+    return pd.DataFrame(records)
+
 def load_data():
 
     if not DATA_PATH.exists():
@@ -452,6 +479,20 @@ def main():
         help="Number of records selected from the dataset."
     )
 
+    parser.add_argument(
+        "--pilot-rerun",
+        action="store_true",
+        help="Rerun the original 20 pilot prompts."
+    )
+
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Output JSONL path."
+    )   
+
+
     args = parser.parse_args()
 
     if args.limit < 1:
@@ -460,12 +501,31 @@ def main():
             "--limit must be at least 1."
         )
 
-    df = load_data()
+    global RUNS_PATH
+
+    if args.pilot_rerun:
+        pilot_path = PROJECT_ROOT / "runs" / "pilot_20_raw_responses.jsonl"
+        df = load_pilot_data(pilot_path)
+
+        RUNS_PATH = (
+            PROJECT_ROOT / "runs" / "pilot_rerun_20.jsonl"
+        )
+    else:
+        df = load_data()
+
+    if args.output is not None:
+        RUNS_PATH = args.output
 
     print("\nPhenoAge Agent Evaluation")
     print("-" * 50)
 
-    print(f"Dataset: {DATA_PATH.name}")
+    dataset_name = (
+        "pilot_20_raw_responses.jsonl"
+        if args.pilot_rerun
+        else DATA_PATH.name
+    )
+
+    print(f"Dataset: {dataset_name}")
 
     print(f"Available records: {len(df)}")
 
