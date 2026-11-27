@@ -1,53 +1,73 @@
+import math
 import re
+
+
+NUMBER = r"[+-]?(?:\d+(?:\.\d+)?|\.\d+)"
+
+AGE_LABEL = r"\bpheno(?:typic)?[\s-]*age\b"
 
 
 def parse_phenoage(text):
     """
-    Extract PhenoAge from model output.
+    Extract the reported PhenoAge from model output.
 
     Returns:
         (float | None, status)
     """
 
-    if not text or not text.strip():
+    if not isinstance(text, str) or not text.strip():
         return None, "empty_response"
 
+    # Normalize common formatting.
     text = text.strip()
 
-    # Case 1:
-    # Explicitly labeled PhenoAge.
-    #
-    # Examples:
-    # "PhenoAge: 43.62 years"
-    # "The calculated PhenoAge is 12.4 years"
+    text = text.replace("**", "")
+    text = text.replace("__", "")
+    text = text.replace("`", "")
+    text = text.replace("−", "-")
+    text = text.replace("≈", "=")
 
+    # Case 1: Explicitly labeled PhenoAge.
     labeled = re.findall(
-        r"\bpheno[\s-]*age\b\s*(?:is|=|:)?\s*\*{0,2}\s*(-?\d+(?:\.\d+)?)",
+        AGE_LABEL
+        + r"\s*(?:(?:is|was)\s+)?"
+        + r"(?:approximately\s+|about\s+)?"
+        + r"[:=~]?\s*"
+        + r"(?:approximately\s+|about\s+)?"
+        + rf"({NUMBER})(?!\d|\.\d|[eE][+-]?\d)",
         text,
         flags=re.IGNORECASE,
     )
 
-    if len(labeled) == 1:
-        return float(labeled[0]), "ok"
+    if labeled:
 
-    if len(labeled) > 1:
-        return None, "ambiguous"
+        values = {float(value) for value in labeled}
 
-    # Case 2:
-    # Standalone numerical response.
-    #
-    # Examples:
-    # "80.02 years"
-    # "55.1 years"
-    # "**43.62 years**"
+        if len(values) > 1:
+            return None, "ambiguous"
 
+        value = values.pop()
+
+        if not math.isfinite(value):
+            return None, "non_finite"
+
+        return value, "ok"
+
+    # Case 2: Standalone numerical response.
     standalone = re.fullmatch(
-        r"\*{0,2}\s*(-?\d+(?:\.\d+)?)\s*(?:years?|yrs?)?\s*\*{0,2}\.?",
+        rf"\s*({NUMBER})"
+        r"\s*(?:years?|yrs?)?\s*\.?",
         text,
         flags=re.IGNORECASE,
     )
 
     if standalone:
-        return float(standalone.group(1)), "ok_standalone"
+
+        value = float(standalone.group(1))
+
+        if not math.isfinite(value):
+            return None, "non_finite"
+
+        return value, "ok_standalone"
 
     return None, "no_number"

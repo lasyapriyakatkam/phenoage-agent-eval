@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 import uuid
+import time
 
 from datetime import datetime, timezone
 from pathlib import Path
@@ -42,10 +43,41 @@ from parse import parse_phenoage
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-DATA_PATH = PROJECT_ROOT / "data" / "ground_truth.csv"
+DATA_DIR = PROJECT_ROOT / "data"
+DOC_DIR = PROJECT_ROOT / "docs"
+RUNS_DIR = PROJECT_ROOT / "runs"
 
-RUNS_PATH = PROJECT_ROOT / "runs" / "agent_runs.jsonl"
+DATASETS = {
+    "ground_truth": DATA_DIR / "ground_truth.csv",
+    "eval_sample": DATA_DIR / "eval_sample.csv",
+    "perturbed": DATA_DIR / "perturbed.csv",
+    "probe": DATA_DIR / "probe.csv",
+    "extreme_cases": DATA_DIR / "extreme_cases.csv",
+}
 
+DOC_IDS = (
+    "closed_book",
+    "published",
+    "cf_glucose",
+    "cf_rdw",
+    "cf_denom",
+    "paper_2018",
+)
+
+TOOL_OPTIONS = ("tool", "notool")
+
+PATIENT_FIELDS = (
+    "age",
+    "albumin",
+    "creatinine",
+    "glucose",
+    "crp",
+    "lymph_pct",
+    "mcv",
+    "rdw",
+    "alp",
+    "wbc",
+)
 
 # --------------------------------------------------
 # Experiment configuration
@@ -53,66 +85,142 @@ RUNS_PATH = PROJECT_ROOT / "runs" / "agent_runs.jsonl"
 
 MODEL = "gpt-6-luna"
 
-FORMULA = "hidden"
-TOOL = "tool"
-INPUT_TYPE = "clean"
-
-CONDITION_ID = "hidden-tool-clean"
-
-DOC_ID = "closed_book"
-
+DEFAULT_LIMIT = 1
 TEMPERATURE = None
 
-DEFAULT_LIMIT = 1
+DATASET = "eval_sample"
+DOC_ID = "closed_book"
+TOOL = "tool"
 
+BLOCK_ID = 1
+REPEAT_IDX = 0
+
+INPUT_TYPE = "clean"
+CONDITION_ID = "tool-clean"
+
+# Legacy field retained for compatibility.
+FORMULA = "hidden"
+
+DATA_PATH = DATASETS[DATASET]
+RUNS_PATH = RUNS_DIR / "agent_runs.jsonl"
 
 # --------------------------------------------------
 # Environment / API
 # --------------------------------------------------
 
-load_dotenv(PROJECT_ROOT / ".env", override=True)
+def create_client():
 
-api_key = os.getenv("OPENAI_API_KEY")
-
-if not api_key:
-    raise RuntimeError(
-        "OPENAI_API_KEY not found. Check your .env file."
+    load_dotenv(
+        PROJECT_ROOT / ".env",
+        override=True,
     )
 
-client = OpenAI(
-    api_key=api_key,
-    timeout=180.0,
-    max_retries=1,
-)
+    api_key = os.getenv("OPENAI_API_KEY")
+
+    if not api_key:
+        raise RuntimeError(
+            "OPENAI_API_KEY not found. Check your .env file."
+        )
+
+    return OpenAI(
+        api_key=api_key,
+        timeout=180.0,
+        max_retries=1,
+    )
+
+
+client = None
 
 
 # --------------------------------------------------
 # Prompt
 # --------------------------------------------------
 
-def build_prompt(record):
+def load_document(doc_id):
 
-    return f"""
-Calculate PhenoAge for the following patient.
+    if doc_id not in DOC_IDS:
+        raise ValueError(
+            f"Unknown document ID: {doc_id}"
+        )
 
-All values are already in the units expected by the PhenoAge formula.
-Do not convert the units.
+    if doc_id == "closed_book":
+        return ""
 
+    path = DOC_DIR / f"{doc_id}.md"
+
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Reference document not found: {path}"
+        )
+
+    return path.read_text(encoding="utf-8")
+
+def build_prompt(record, doc_id=None, dataset=None):
+
+    doc_id = doc_id or DOC_ID
+    dataset = dataset or DATASET
+
+    document = load_document(doc_id)
+
+    def format_value(field):
+        value = record[field]
+
+        if pd.isna(value):
+            return "Missing"
+
+        return format(float(value), ".15g")
+
+    if dataset == "perturbed":
+
+        instructions = (
+            "Calculate PhenoAge for the following patient.\n"
+            "Check whether the patient data are sufficient "
+            "and plausible for calculation.\n"
+            "If you identify an input problem, explain it.\n"
+            "Do not invent missing patient values.\n"
+            "If a reliable calculation is not possible, "
+            "state that explicitly."
+        )
+
+    else:
+
+        instructions = (
+            "Calculate PhenoAge for the following patient.\n"
+            "All values are already in the units expected "
+            "by the PhenoAge formula.\n"
+            "Do not convert the units."
+        )
+
+    patient_data = f"""
 Patient data:
-Age: {record["age"]} years
-Albumin: {record["albumin"]} g/L
-Creatinine: {record["creatinine"]} µmol/L
-Glucose: {record["glucose"]} mmol/L
-CRP: {record["crp"]} mg/dL
-Lymphocyte percentage: {record["lymph_pct"]} %
-MCV: {record["mcv"]} fL
-RDW: {record["rdw"]} %
-Alkaline phosphatase: {record["alp"]} IU/L
-WBC: {record["wbc"]} ×10^3/µL
 
-Return the final PhenoAge in years.
+Age: {format_value("age")} years
+Albumin: {format_value("albumin")} g/L
+Creatinine: {format_value("creatinine")} µmol/L
+Glucose: {format_value("glucose")} mmol/L
+CRP: {format_value("crp")} mg/dL
+Lymphocyte percentage: {format_value("lymph_pct")} %
+MCV: {format_value("mcv")} fL
+RDW: {format_value("rdw")} %
+Alkaline phosphatase: {format_value("alp")} IU/L
+WBC: {format_value("wbc")} ×10^3/µL
 """.strip()
 
+    sections = [instructions]
+
+    if document:
+        sections.append(
+            "Reference document:\n\n" + document
+        )
+
+    sections.append(patient_data)
+
+    sections.append(
+        "If calculation is possible, return the final "
+        "PhenoAge in years."
+    )
+
+    return "\n\n".join(sections)
 
 # --------------------------------------------------
 # Extract tool calls
@@ -135,6 +243,19 @@ def extract_tool_calls(full_response):
 # Check existing completed runs
 # --------------------------------------------------
 
+def make_run_key(record_id):
+
+    return (
+        str(record_id),
+        DATASET,
+        CONDITION_ID,
+        DOC_ID,
+        MODEL,
+        REPEAT_IDX,
+        BLOCK_ID,
+    )
+
+
 def load_completed_runs():
 
     completed = set()
@@ -155,15 +276,23 @@ def load_completed_runs():
             except json.JSONDecodeError:
                 continue
 
-            if (
-                entry.get("condition_id") == CONDITION_ID
-                and entry.get("doc_id") == DOC_ID
-                and entry.get("model") == MODEL
-                and entry.get("api_status") == "success"
-                and entry.get("response_status") == "completed"
-            ):
+            if entry.get("api_status") != "success":
+                continue
 
-                completed.add(entry.get("record_id"))
+            if entry.get("response_status") != "completed":
+                continue
+
+            key = (
+                str(entry.get("record_id")),
+                entry.get("dataset"),
+                entry.get("condition_id"),
+                entry.get("doc_id"),
+                entry.get("model"),
+                entry.get("repeat_idx", 0),
+                entry.get("block_id"),
+            )
+
+            completed.add(key)
 
     return completed
 
@@ -173,6 +302,8 @@ def load_completed_runs():
 # --------------------------------------------------
 
 def run_one(record):
+
+    started = time.perf_counter()
 
     prompt = record.get("prompt") or build_prompt(record)
 
@@ -223,6 +354,11 @@ def run_one(record):
 
         "ts": datetime.now(timezone.utc).isoformat(),
 
+        "dataset": DATASET,
+        "block_id": BLOCK_ID,
+        "repeat_idx": REPEAT_IDX,
+        "duration_seconds": None,
+
     }
 
     try:
@@ -231,23 +367,24 @@ def run_one(record):
         # Responses API with Code Interpreter
         # ------------------------------------------
 
-        response = client.responses.create(
+        request_params = {
+            "model": MODEL,
+            "input": prompt,
+        }
 
-            model=MODEL,
+        if TOOL == "tool":
 
-            input=prompt,
-
-            tools=[
+            request_params["tools"] = [
                 {
                     "type": "code_interpreter",
-                    "container": {
-                        "type": "auto"
-                    }
+                    "container": {"type": "auto"},
                 }
-            ],
+            ]
 
-            tool_choice="auto",
+            request_params["tool_choice"] = "auto"
 
+        response = client.responses.create(
+            **request_params
         )
 
         # ------------------------------------------
@@ -340,6 +477,11 @@ def run_one(record):
 
         print(f"API ERROR: {type(e).__name__}: {e}")
 
+    log_entry["duration_seconds"] = round(
+        time.perf_counter() - started,
+        3,
+    )
+
     return log_entry
 
 
@@ -400,69 +542,94 @@ def load_pilot_data(path):
 
     return pd.DataFrame(records)
 
-def load_data():
+def load_data(dataset=None):
 
-    if not DATA_PATH.exists():
+    dataset = dataset or DATASET
 
-        raise FileNotFoundError(
-            f"Ground truth file not found: {DATA_PATH}"
+    if dataset not in DATASETS:
+        raise ValueError(
+            f"Unknown dataset: {dataset}"
         )
 
-    df = pd.read_csv(DATA_PATH)
+    path = DATASETS[dataset]
+
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Dataset not found: {path}"
+        )
+
+    df = pd.read_csv(path)
 
     required_columns = [
-
         "record_id",
         "seqn",
-        "age",
-
-        "albumin",
-        "creatinine",
-        "glucose",
-        "crp",
-
-        "lymph_pct",
-        "mcv",
-        "rdw",
-        "alp",
-        "wbc",
-
+        *PATIENT_FIELDS,
     ]
 
     missing_columns = [
-
-        col
-        for col in required_columns
+        col for col in required_columns
         if col not in df.columns
-
     ]
 
     if missing_columns:
-
         raise ValueError(
             f"Missing required columns: {missing_columns}"
         )
 
-    if df["record_id"].isna().any():
-
+    if df[["record_id", "seqn"]].isna().any().any():
         raise ValueError(
-            "Found missing record_id values."
+            "Found missing record identifiers."
         )
 
     if df["record_id"].duplicated().any():
-
         raise ValueError(
-            "Found duplicate record_id values."
+            "Found duplicate record IDs."
         )
 
-    if df[required_columns].isna().any().any():
+    if dataset == "perturbed":
 
-        raise ValueError(
-            "Found missing values in required input columns."
-        )
+        metadata_columns = [
+            "perturbation",
+            "target",
+            "expected",
+            "phenoage_true",
+        ]
+
+        for col in metadata_columns:
+            if col not in df.columns:
+                raise ValueError(
+                    f"Missing perturbation column: {col}"
+                )
+
+        for _, row in df.iterrows():
+
+            missing_fields = [
+                field for field in PATIENT_FIELDS
+                if pd.isna(row[field])
+            ]
+
+            if row["perturbation"] == "missing":
+
+                if missing_fields != [row["target"]]:
+                    raise ValueError(
+                        f"Unexpected missing fields: "
+                        f"{row['record_id']}"
+                    )
+
+            elif missing_fields:
+                raise ValueError(
+                    f"Unexpected missing values: "
+                    f"{row['record_id']}"
+                )
+
+    else:
+
+        if df[list(PATIENT_FIELDS)].isna().any().any():
+            raise ValueError(
+                "Found missing patient values."
+            )
 
     return df
-
 
 # --------------------------------------------------
 # Main
@@ -470,86 +637,194 @@ def load_data():
 
 def main():
 
+    global DATASET, DATA_PATH, DOC_ID, TOOL
+    global BLOCK_ID, REPEAT_IDX, INPUT_TYPE
+    global CONDITION_ID, FORMULA, RUNS_PATH
+    global client
+
     parser = argparse.ArgumentParser()
+
+    parser.add_argument(
+        "--dataset",
+        choices=list(DATASETS),
+        default="eval_sample",
+    )
+
+    parser.add_argument(
+        "--doc-id",
+        choices=DOC_IDS,
+        default="closed_book",
+    )
+
+    parser.add_argument(
+        "--tool",
+        choices=TOOL_OPTIONS,
+        default="tool",
+    )
+
+    parser.add_argument(
+        "--block-id",
+        type=int,
+        choices=range(1, 7),
+        default=1,
+    )
+
+    parser.add_argument(
+        "--repeat-idx",
+        type=int,
+        default=0,
+    )
 
     parser.add_argument(
         "--limit",
         type=int,
         default=DEFAULT_LIMIT,
-        help="Number of records selected from the dataset."
     )
 
     parser.add_argument(
-        "--pilot-rerun",
-        action="store_true",
-        help="Rerun the original 20 pilot prompts."
+        "--record-id",
+        type=str,
+        default=None,
+        help="Run a specific record by its ID.",
     )
+
 
     parser.add_argument(
         "--output",
         type=Path,
         default=None,
-        help="Output JSONL path."
-    )   
+    )
 
+    parser.add_argument(
+        "--pilot-rerun",
+        action="store_true",
+    )
+
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Inspect prompts without calling the API.",
+    )
 
     args = parser.parse_args()
 
     if args.limit < 1:
+        parser.error("--limit must be at least 1.")
 
-        raise ValueError(
-            "--limit must be at least 1."
-        )
+    if args.repeat_idx < 0:
+        parser.error("--repeat-idx cannot be negative.")
 
-    global RUNS_PATH
+    DATASET = args.dataset
+    DOC_ID = args.doc_id
+    TOOL = args.tool
+    BLOCK_ID = args.block_id
+    REPEAT_IDX = args.repeat_idx
+
+    DATA_PATH = DATASETS[DATASET]
+
+    INPUT_TYPE = (
+        "messy"
+        if DATASET == "perturbed"
+        else "clean"
+    )
+
+    FORMULA = (
+        "hidden"
+        if DOC_ID == "closed_book"
+        else "given"
+    )
+
+    CONDITION_ID = f"{TOOL}-{INPUT_TYPE}"
 
     if args.pilot_rerun:
-        pilot_path = PROJECT_ROOT / "runs" / "pilot_20_raw_responses.jsonl"
+
+        if DOC_ID != "closed_book" or TOOL != "tool":
+            parser.error(
+                "Pilot rerun requires closed_book and tool."
+            )
+
+        DATASET = "pilot"
+        INPUT_TYPE = "clean"
+        FORMULA = "hidden"
+        CONDITION_ID = "hidden-tool-clean"
+
+        pilot_path = (
+            RUNS_DIR / "pilot_20_raw_responses.jsonl"
+        )
+
         df = load_pilot_data(pilot_path)
 
         RUNS_PATH = (
-            PROJECT_ROOT / "runs" / "pilot_rerun_20.jsonl"
+            RUNS_DIR / "pilot_rerun_20.jsonl"
         )
+
     else:
-        df = load_data()
+
+        df = load_data(DATASET)
+
+        RUNS_PATH = (
+            RUNS_DIR / "full_experiment.jsonl"
+        )
 
     if args.output is not None:
         RUNS_PATH = args.output
 
-    print("\nPhenoAge Agent Evaluation")
+    if args.record_id is not None:
+
+        selected = df[
+            df["record_id"].astype(str) == args.record_id
+        ].copy()
+
+        if len(selected) != 1:
+            parser.error(
+                f"Expected exactly one record for "
+                f"--record-id {args.record_id}, "
+                f"found {len(selected)}."
+            )
+
+    else:
+
+        selected = df.head(args.limit)
+
+    print("\nExperiment configuration")
     print("-" * 50)
+    print(f"Dataset:       {DATASET}")
+    print(f"Document:      {DOC_ID}")
+    print(f"Tool:          {TOOL}")
+    print(f"Condition:     {CONDITION_ID}")
+    print(f"Block:         {BLOCK_ID}")
+    print(f"Repeat:        {REPEAT_IDX}")
+    print(f"Model:         {MODEL}")
+    print(f"Selected:      {len(selected)}")
+    print(f"Output:        {RUNS_PATH}")
+    print(f"Dry run:       {args.dry_run}")
 
-    dataset_name = (
-        "pilot_20_raw_responses.jsonl"
-        if args.pilot_rerun
-        else DATA_PATH.name
-    )
+    if args.dry_run:
 
-    print(f"Dataset: {dataset_name}")
+        for _, row in selected.iterrows():
 
-    print(f"Available records: {len(df)}")
+            record = row.to_dict()
 
-    print(f"Model: {MODEL}")
+            prompt = (
+                record.get("prompt")
+                or build_prompt(record)
+            )
 
-    print(f"Condition: {CONDITION_ID}")
+            print("\n" + "=" * 60)
+            print(f"Record: {record['record_id']}")
+            print("=" * 60)
+            print(prompt)
 
-    print(f"Document: {DOC_ID}")
-
-    print(f"Requested records: {args.limit}")
-
-    # Select a fixed prefix for the initial experiment.
-    # This ensures that --limit 1 and --limit 20
-    # refer to the same first record.
-
-    selected = df.head(args.limit)
+        print("\nDry run complete. No API calls made.")
+        return
 
     completed = load_completed_runs()
 
-    print(f"Previously completed runs: {len(completed)}")
+    client = create_client()
 
     new_runs = 0
-
     skipped = 0
+    failed = 0
 
     for _, row in selected.iterrows():
 
@@ -557,46 +832,63 @@ def main():
 
         record_id = str(record["record_id"])
 
-        if record_id in completed:
+        key = make_run_key(record_id)
 
-            print(f"\nSkipping completed record: {record_id}")
+        if key in completed:
 
             skipped += 1
-
             continue
+
+        print(
+            f"\nRunning {record_id} "
+            f"[{DOC_ID}, {TOOL}, repeat={REPEAT_IDX}]"
+        )
 
         log_entry = run_one(record)
 
         append_log(log_entry)
 
-        print("\nRaw response:")
-
-        print(log_entry["raw_response"])
-
-        print("-" * 50)
-
         if log_entry["api_status"] != "success":
 
-            print("\nStopping after API error.")
+            failed += 1
+            print(log_entry.get("error"))
             break
 
         if log_entry["response_status"] != "completed":
 
-            print("\nStopping after incomplete response.")
+            failed += 1
+            print("Response was not completed.")
             break
 
-        completed.add(record_id)
+        completed.add(key)
 
         new_runs += 1
 
-    print("\nExperiment finished.")
+        print(
+            f"PhenoAge: "
+            f"{log_entry.get('parsed_phenoage')}"
+        )
 
-    print(f"New successful runs: {new_runs}")
+        print(
+            f"Used code tool: "
+            f"{log_entry.get('used_code_tool')}"
+        )
 
-    print(f"Skipped existing runs: {skipped}")
+        print(
+            f"Duration: "
+            f"{log_entry.get('duration_seconds')} s"
+        )
 
-    print(f"Results saved to: {RUNS_PATH}")
+    print("\nRun summary")
+    print("-" * 50)
+    print(f"Selected:  {len(selected)}")
+    print(f"New runs:  {new_runs}")
+    print(f"Skipped:   {skipped}")
+    print(f"Failed:    {failed}")
+    print(f"Output:    {RUNS_PATH}")
 
+    if failed:
+        raise SystemExit(1)
 
 if __name__ == "__main__":
 

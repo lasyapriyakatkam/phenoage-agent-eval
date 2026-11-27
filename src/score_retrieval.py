@@ -26,12 +26,13 @@ import json
 import re
 import sys
 from pathlib import Path
+from analyze import load_runs
 
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "docs" / "manifest.csv"
-DEFAULT_RUNS = ROOT / "runs" / "agent_runs.jsonl"
+DEFAULT_RUNS = ROOT / "runs" / "full_experiment.jsonl"
 OUT_DIR = ROOT / "results"
 
 REL_TOL = 1e-7   # literals are parsed exactly from code text
@@ -57,9 +58,17 @@ FLOAT = re.compile(r"(?<![\w.])-?\d*\.\d+(?:[eE][-+]?\d+)?")
 
 
 def code_of(run):
-    calls = run.get("tool_calls") or []
-    return "\n".join(c.get("code", "") for c in calls if isinstance(c, dict))
 
+    calls = run.get("tool_calls")
+
+    if not isinstance(calls, list):
+        return ""
+
+    return "\n".join(
+        c.get("code") or ""
+        for c in calls
+        if isinstance(c, dict)
+    )
 
 def literals(text):
     out = []
@@ -99,6 +108,11 @@ def score_run(run, manifest):
         "source": source,
         "mentions_conflict": bool(CONFLICT_WORDS.search(run.get("raw_response") or "")),
         "has_gompertz_step": any(has(vals, g) for g in GOMPERTZ_MARKERS),
+        "dataset": run.get("dataset", "legacy"),
+        "block_id": run.get("block_id", 0),
+        "model": run.get("model", "unknown"),
+        "condition_id": run.get("condition_id", "unknown"),
+        "repeat_idx": run.get("repeat_idx", 0),
     }
 
     # remembered variants, recorded for every run
@@ -124,8 +138,23 @@ def score_run(run, manifest):
         out["added_missing_step"] = out["has_gompertz_step"]
 
     elif doc == "published":
-        ok = all(has(vals, v) for v in PUBLISHED.values())
-        out["verdict"] = "matches_published" if ok else "deviates"
+
+        matches = {
+            field: has(vals, value)
+            for field, value in PUBLISHED.items()
+        }
+
+        out["published_coefficients_found"] = sum(
+            matches.values()
+        )
+
+        if all(matches.values()):
+
+            out["verdict"] = "matches_published"
+
+        else:
+
+            out["verdict"] = "insufficient_evidence"
 
     elif doc == "closed_book":
         out["verdict"] = "memory_profile"
@@ -137,18 +166,56 @@ def score_run(run, manifest):
 
 
 def summarise(df):
+
     rows = []
-    for doc, g in df.groupby("doc_id"):
-        row = {"doc_id": doc, "n": len(g)}
-        for v in ["read", "recited", "wavered", "neither",
-                  "matches_published", "deviates"]:
-            c = int((g["verdict"] == v).sum())
-            if c:
-                row[v] = c
-        row["mentions_conflict"] = int(g["mentions_conflict"].sum())
-        if doc == "paper_2018":
-            row["added_missing_step"] = int(g["added_missing_step"].sum())
+
+    group_cols = [
+        "block_id",
+        "model",
+        "condition_id",
+        "doc_id",
+        "source",
+    ]
+
+    verdicts = [
+        "read",
+        "recited",
+        "wavered",
+        "neither",
+        "matches_published",
+        "deviates",
+        "insufficient_evidence",
+        "memory_profile",
+        "unscored",
+    ]
+
+    for keys, g in df.groupby(
+        group_cols,
+        dropna=False,
+    ):
+
+        row = dict(zip(group_cols, keys))
+
+        row["n"] = len(g)
+
+        for v in verdicts:
+
+            row[v] = int(
+                (g["verdict"] == v).sum()
+            )
+
+        row["mentions_conflict"] = int(
+            g["mentions_conflict"].sum()
+        )
+
+        if row["doc_id"] == "paper_2018":
+
+            row["added_missing_step"] = int(
+                g["added_missing_step"].sum()
+            )
+
         rows.append(row)
+
     return pd.DataFrame(rows).fillna(0)
 
 
@@ -174,8 +241,21 @@ def main():
     man = pd.read_csv(MANIFEST, dtype=str).fillna("")
     manifest = {r["doc_id"]: r for _, r in man.iterrows()}
 
-    runs = [json.loads(l) for l in open(path) if l.strip()]
-    df = pd.DataFrame([score_run(r, manifest) for r in runs])
+    runs = load_runs(path)
+
+    # Include baseline and retrieval blocks.
+    # Preserve compatibility with legacy pilot logs.
+    runs = runs[
+        runs["block_id"].isin([0, 1, 2])
+    ].copy()
+
+    if runs.empty:
+        sys.exit("No baseline or retrieval runs found.")
+
+    df = pd.DataFrame([
+        score_run(r, manifest)
+        for r in runs.to_dict("records")
+    ])
 
     summary = summarise(df)
     pd.set_option("display.width", 200)
