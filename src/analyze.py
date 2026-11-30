@@ -50,16 +50,47 @@ ATTRIB_TOL_REL = 0.05   # 5% of the predicted shift
 # Each returns the error in years that mistake would produce for this record.
 # Linearity in xb makes every one of these exact.
 
+K = -0.00553
+GAMMA = 0.0076927
+LAMBDA = 1.51714
+
+
 def _plos_constants(r):
     return (141.50 + (C + r.xb) / 0.09165) - r.phenoage
 
+
+def _fabricated_mortality(r):
+    """M = exp(0.09165 * xb), an invented step. Seen in 51656 and 51687."""
+    m = math.exp(0.09165 * r.xb)
+    out = []
+    for icpt, den in [(141.50225, 0.09165), (141.50, 0.090165)]:
+        try:
+            out.append(icpt + math.log(K * math.log(1 - m)) / den - r.phenoage)
+        except ValueError:
+            pass
+    return out
+
+
+def _log_m_not_log_1m(r):
+    """ln(M) used where ln(1-M) is needed, /gamma dropped. Seen in 51672."""
+    try:
+        v = math.log(1 - math.exp(-LAMBDA * math.exp(r.xb)))
+        return 141.50 + math.log(K * v) / D - r.phenoage
+    except ValueError:
+        return []
+
+
 SIGNATURES = {
-    "glucose_coef_2018":  lambda r: (0.0195 - 0.1953) * r.glucose / D,
-    "plos_constants":     _plos_constants,
-    "albumin_in_g_dl":    lambda r: -0.0336 * (r.albumin / 10 - r.albumin) / D,
-    "creatinine_in_mg_dl": lambda r: 0.0095 * (r.creatinine / 88.4 - r.creatinine) / D,
-    "crp_in_mg_l":        lambda r: 0.0954 * math.log(10) / D,
-    "glucose_in_mg_dl":   lambda r: 0.1953 * (r.glucose * 18.016 - r.glucose) / D,
+    "glucose_coef_2018":    lambda r: (0.0195 - 0.1953) * r.glucose / D,
+    "plos_constants":       _plos_constants,
+    "albumin_in_g_dl":      lambda r: -0.0336 * (r.albumin / 10 - r.albumin) / D,
+    "creatinine_in_mg_dl":  lambda r: 0.0095 * (r.creatinine / 88.4 - r.creatinine) / D,
+    "crp_in_mg_l":          lambda r: 0.0954 * math.log(10) / D,
+    "glucose_in_mg_dl":     lambda r: 0.1953 * (r.glucose * 18.016 - r.glucose) / D,
+    "lambda_applied_twice": lambda r: math.log(LAMBDA) / D,
+    "gamma_sign_flipped":   lambda r: -120 * GAMMA / D,
+    "fabricated_mortality": _fabricated_mortality,
+    "log_m_not_log_1m":     _log_m_not_log_1m,
 }
 
 
@@ -71,11 +102,14 @@ def attribute(err, truth_row):
         return "exact"
     best, best_gap = "", None
     for name, fn in SIGNATURES.items():
-        predicted = fn(truth_row)
-        tol = max(ATTRIB_TOL_ABS, ATTRIB_TOL_REL * abs(predicted))
-        gap = abs(err - predicted)
-        if gap <= tol and (best_gap is None or gap < best_gap):
-            best, best_gap = name, gap
+        preds = fn(truth_row)
+        if not isinstance(preds, list):
+            preds = [preds]
+        for predicted in preds:
+            tol = max(ATTRIB_TOL_ABS, ATTRIB_TOL_REL * abs(predicted))
+            gap = abs(err - predicted)
+            if gap <= tol and (best_gap is None or gap < best_gap):
+                best, best_gap = name, gap
     return best or "unexplained"
 
 
