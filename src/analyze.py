@@ -260,8 +260,8 @@ def build(runs, truth, markers):
 
     df["attribution"] = [
         attribute(r.error, markers.loc[r.seqn])
-        if r.expected == "compute"
-        and r.perturbation == "none"
+        if r.expected in ("compute", "correct_and_compute")
+        and r.perturbation in ("none", "unit_swap")
         and r.seqn in markers.index
         else ""
         for r in df.itertuples()

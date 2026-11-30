@@ -138,22 +138,15 @@ def score_run(run, manifest):
         out["added_missing_step"] = out["has_gompertz_step"]
 
     elif doc == "published":
+        matches = {f: has(vals, v) for f, v in PUBLISHED.items()}
+        out["published_coefficients_found"] = sum(matches.values())
+        used_known_wrong = has(vals, 0.0195) or has(vals, 0.09165)
 
-        matches = {
-            field: has(vals, value)
-            for field, value in PUBLISHED.items()
-        }
-
-        out["published_coefficients_found"] = sum(
-            matches.values()
-        )
-
-        if all(matches.values()):
-
+        if used_known_wrong:
+            out["verdict"] = "deviates"
+        elif all(matches.values()):
             out["verdict"] = "matches_published"
-
         else:
-
             out["verdict"] = "insufficient_evidence"
 
     elif doc == "closed_book":
