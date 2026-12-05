@@ -16,3 +16,9 @@ runs/*.jsonl
 
 .DS_Store
 results/
+
+# Full experiment results
+!runs/full_experiment_shared.jsonl
+
+# Local execution logs
+runs/logs/
