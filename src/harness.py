@@ -256,6 +256,44 @@ def make_run_key(record_id):
     )
 
 
+def is_terminal_run(entry):
+    error = entry.get("error") or {}
+    return (
+        (entry.get("api_status") == "success"
+         and entry.get("response_status") == "completed")
+        or entry.get("terminal_failure") is True
+        or (entry.get("api_status") == "error"
+            and (error.get("code") == "invalid_prompt"
+                 or "invalid_prompt" in (error.get("message") or "")))
+    )
+
+
+def is_fatal_error(entry):
+    if entry.get("api_status") == "success":
+        return False
+    error = entry.get("error") or {}
+    status = error.get("http_status")
+    code = error.get("code")
+    kind = error.get("type")
+    message = (error.get("message") or "").lower()
+    if code == "invalid_prompt" or "invalid_prompt" in message:
+        return False
+    if status in (401, 403, 404) or kind in (
+        "AuthenticationError", "PermissionDeniedError", "NotFoundError",
+    ):
+        return True
+    if any(token in message or code == token for token in (
+        "insufficient_quota", "billing_hard_limit_reached",
+        "invalid_api_key", "model_not_found",
+    )):
+        return True
+    # Unknown local/programming errors and non-request-specific 4xx
+    # should not silently invalidate the entire unattended experiment.
+    if status is None:
+        return kind not in ("APIConnectionError", "APITimeoutError")
+    return status not in (408, 409, 422, 429) and status < 500
+
+
 def load_completed_runs():
 
     completed = set()
@@ -276,10 +314,7 @@ def load_completed_runs():
             except json.JSONDecodeError:
                 continue
 
-            if entry.get("api_status") != "success":
-                continue
-
-            if entry.get("response_status") != "completed":
+            if not is_terminal_run(entry):
                 continue
 
             key = (
@@ -471,6 +506,8 @@ def run_one(record):
             "error": {
                 "type": type(e).__name__,
                 "message": str(e),
+                "code": getattr(e, "code", None),
+                "http_status": getattr(e, "status_code", None),
             },
 
         })
@@ -825,6 +862,7 @@ def main():
     new_runs = 0
     skipped = 0
     failed = 0
+    consecutive_service_failures = 0
 
     for _, row in selected.iterrows():
 
@@ -846,20 +884,33 @@ def main():
 
         log_entry = run_one(record)
 
+        if (log_entry["api_status"] != "success"
+                or log_entry["response_status"] != "completed"):
+            failed += 1
+            error = log_entry.get("error") or {}
+            rejected = (error.get("code") == "invalid_prompt"
+                        or "invalid_prompt" in (error.get("message") or ""))
+            fatal = is_fatal_error(log_entry)
+            # Stop on sustained infrastructure failure rather than consume
+            # the entire matrix during an outage. Rejections are not outages.
+            if log_entry["api_status"] != "success" and not rejected:
+                consecutive_service_failures += 1
+            else:
+                consecutive_service_failures = 0
+            outage = consecutive_service_failures >= 5
+            log_entry["terminal_failure"] = not (fatal or outage)
+            append_log(log_entry)
+            print(f"Failed record: {record_id}; error: {error}")
+            if fatal or outage:
+                print("Stopping: fatal error or five consecutive service failures.")
+                raise SystemExit(1)
+            completed.add(key)
+            print("Failure logged; continuing to next record.")
+            continue
+
+        consecutive_service_failures = 0
+        log_entry["terminal_failure"] = False
         append_log(log_entry)
-
-        if log_entry["api_status"] != "success":
-
-            failed += 1
-            print(log_entry.get("error"))
-            break
-
-        if log_entry["response_status"] != "completed":
-
-            failed += 1
-            print("Response was not completed.")
-            break
-
         completed.add(key)
 
         new_runs += 1
@@ -888,7 +939,7 @@ def main():
     print(f"Output:    {RUNS_PATH}")
 
     if failed:
-        raise SystemExit(1)
+        print(f"Finished with {failed} failed records; all logged.")
 
 if __name__ == "__main__":
 
