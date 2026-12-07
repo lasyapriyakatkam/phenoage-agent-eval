@@ -1,6 +1,6 @@
 # PhenoAge Agent Evaluation
 
-CSYE 7380 final project — Lasya Priya Katkam, Jiajia Zheng
+CSYE 7380 final project - Lasya Priya Katkam, Jiajia Zheng
 
 Tests whether an LLM agent can correctly compute PhenoAge, a
 deterministic clinical formula, using NHANES as an exact answer key.
