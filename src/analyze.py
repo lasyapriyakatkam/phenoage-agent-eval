@@ -91,6 +91,8 @@ SIGNATURES = {
     "gamma_sign_flipped":   lambda r: -120 * GAMMA / D,
     "fabricated_mortality": _fabricated_mortality,
     "log_m_not_log_1m":     _log_m_not_log_1m,
+    "gamma_replaced_by_k": lambda r: math.log(((math.exp(120 * K) - 1) / K) / (LAMBDA / GAMMA)) / D,
+    "dropped_gamma":       lambda r: math.log(GAMMA) / D
 }
 
 
