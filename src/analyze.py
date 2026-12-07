@@ -296,6 +296,7 @@ def build(runs, truth, markers):
         attribute(r.error, markers.loc[r.seqn])
         if r.expected in ("compute", "correct_and_compute")
         and r.perturbation in ("none", "unit_swap")
+        and r.doc_id in ("closed_book", "published", "none")
         and r.seqn in markers.index
         else ""
         for r in df.itertuples()
