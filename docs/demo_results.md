@@ -16,6 +16,14 @@ The demo was tested in a clean Python 3.13.7 environment with OpenAI SDK 3.19.2.
 - Six evaluation CSV files were generated.
 - Re-running the demo skipped all completed records without duplicate API calls.
 
+The demo also supports an offline mode using saved experiment records:
+
+```bash
+bash scripts/run_demo.sh --offline
+```
+
+No API key or additional API calls are required for offline scoring. We verified that the live and offline scoring outputs were identical across all six CSV files.
+
 ## Results
 
 | Scenario | Ground Truth | Agent Output | Observation |

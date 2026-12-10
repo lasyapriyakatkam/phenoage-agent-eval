@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# PhenoAge Agent Evaluation - End-to-End Demo
+# PhenoAge Agent Evaluation - Demo
 
 set -euo pipefail
 
@@ -8,13 +8,38 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 PYTHON="${PYTHON_BIN:-python}"
-OUTPUT="${DEMO_OUTPUT:-runs/demo.jsonl}"
-RESULTS="results/demo"
+MODE="live"
+
+case "${1:-}" in
+    --offline)
+        MODE="offline"
+        ;;
+    --help|-h)
+        echo "Usage: bash scripts/run_demo.sh [--offline]"
+        echo "Default: run live experiments and scoring."
+        echo "--offline: score saved demo results without API calls."
+        exit 0
+        ;;
+    "")
+        ;;
+    *)
+        echo "Unknown argument: $1"
+        exit 1
+        ;;
+esac
+
+if [ "$MODE" = "offline" ]; then
+    OUTPUT="runs/demo_shared.jsonl"
+    RESULTS="results/demo_offline"
+else
+    OUTPUT="${DEMO_OUTPUT:-runs/demo.jsonl}"
+    RESULTS="results/demo"
+fi
 
 mkdir -p "$(dirname "$OUTPUT")" "$RESULTS"
 
 echo "=================================================="
-echo "PhenoAge Agent Evaluation - Comprehensive Demo"
+echo "PhenoAge Agent Evaluation - Demo"
 echo "=================================================="
 echo "Python: $("$PYTHON" --version)"
 echo "Output: $OUTPUT"
@@ -49,6 +74,8 @@ run_case() {
 }
 
 # --------------------------------------------------
+if [ "$MODE" = "live" ]; then
+
 # Validate sensitivity baseline and probe records
 # --------------------------------------------------
 
@@ -148,6 +175,11 @@ fi
 echo "PASS: Existing record was not duplicated."
 
 # --------------------------------------------------
+else
+    echo "Offline mode: using saved demo records."
+    echo "No API calls will be made."
+fi
+
 # Evaluation and scoring
 # --------------------------------------------------
 
