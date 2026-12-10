@@ -65,7 +65,7 @@ def fetch(name):
         sys.exit(
             f"\nDownload failed for {name}: {e}\n"
             f"Open {BASE}/{name}.htm in a browser, right-click the 'Data File'\n"
-            f"link, and save it to {RAW_DIR}/{name}.XPT — then re-run."
+            f"link, and save it to {RAW_DIR}/{name}.XPT, then re-run."
         )
     return path
 
@@ -133,7 +133,7 @@ def compute(df):
     extreme = (df["phenoage"] > 120).sum()
     if extreme:
         print(f"  note: {extreme:,} rows with PhenoAge > 120 "
-              f"(max {df['phenoage'].max():.0f}) — keeping, these are real")
+              f"(max {df['phenoage'].max():.0f}); keeping, these are real")
     return df
 
 
@@ -146,7 +146,7 @@ def validate(df):
     pa = phenoage(**WORKED_EXAMPLE)
     ok = abs(pa - 30.93) < 0.1
     print(f"  worked example: {pa:.2f} (expect ~30.93) {'PASS' if ok else 'FAIL'}")
-    assert ok, "formula is wrong — fix phenoage.py first"
+    assert ok, "formula is wrong: fix phenoage.py first"
 
     # unit check: order-of-magnitude bands, the real test
     bands = {"albumin": (38, 48), "creatinine": (60, 100), "glucose": (4, 8),
@@ -165,7 +165,7 @@ def validate(df):
     ok = 0.8 <= slope <= 1.25
     print(f"  slope ~age:     {slope:.3f} (expect ~1)        {'PASS' if ok else 'FAIL'}")
 
-    # OLS residual mean is 0 by construction — this only catches a broken fit
+    # OLS residual mean is 0 by construction; this only catches a broken fit
     print(f"  accel mean:     {df['phenoage_accel'].mean():+.1e} (0 by construction)")
     print(f"  accel median:   {df['phenoage_accel'].median():+.3f} "
           f"(skew {df['phenoage_accel'].skew():.2f}, negative is expected)")

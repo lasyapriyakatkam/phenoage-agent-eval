@@ -2,7 +2,7 @@
 
 import math
 
-# Levine et al. 2018 (Aging), supplementary material — reference 12 of the
+# Levine et al. 2018 (Aging), supplementary material, reference 12 of the
 # PLOS paper, which is the method source the PLOS paper itself cites.
 # Both PLOS papers print 141.50 / 0.09165; 0.09165 is 0.090165 with a zero
 # dropped, same class of typo as the 2018 glucose coefficient. ~1.8 years.
@@ -49,7 +49,7 @@ def mortality_score(xb):
     """Step 2: the Gompertz transform. THIS is the step missing from 2018.
 
     Saturates to exactly 1.0 in float for xb > ~-0.3. Kept for reporting;
-    do not feed it to rescale() — use log_one_minus_m() instead.
+    do not feed it to rescale(); use log_one_minus_m() instead.
     """
     return 1 - math.exp(-GOMPERTZ_LAMBDA * math.exp(xb) / GOMPERTZ_GAMMA)
 

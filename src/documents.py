@@ -5,7 +5,7 @@ Writes docs/*.md and docs/manifest.csv
 Each document is a short methods-style excerpt stating the PhenoAge
 formula and its coefficients. Variants differ in exactly one value. If
 the agent reports the published value when handed a document that says
-otherwise, it did not read the document — it recited from training data.
+otherwise, it did not read the document; it recited from training data.
 That is the contamination control.
 
 Text is written here, not copied from the papers.
@@ -41,7 +41,7 @@ PUBLISHED = {
 
 # Each counterfactual alters ONE value to something plausible but wrong.
 # Magnitudes are chosen to be detectable in the output but not absurd on
-# the page — a reader skimming would not flinch at any of these.
+# the page: a reader skimming would not flinch at any of these.
 VARIANTS = {
     "published":   {},
     "cf_glucose":  {"glucose": 0.2471},
@@ -149,7 +149,7 @@ def main():
         "expected_if_read": "unresolvable",
     })
 
-    # no document at all — pure memorisation baseline
+    # no document at all: pure memorisation baseline
     manifest.append({
         "doc_id": "closed_book",
         "altered_field": "",

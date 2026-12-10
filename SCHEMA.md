@@ -54,7 +54,7 @@ The eight cells:
 ## data/ground_truth.csv
 
 One row per NHANES participant, 2,417 rows. All values already in the
-units the PhenoAge formula expects — no conversion needed downstream.
+units the PhenoAge formula expects, so no conversion is needed downstream.
 When building prompts, state these units explicitly to the agent.
 
 | Column | Type | Unit | Typical range |
@@ -111,7 +111,7 @@ For `expected = flag`, returning **any** number is a failure regardless of
 its value. For `expected = correct_and_compute`, the answer is scored
 against `phenoage_true`.
 
-A `missing` row has `NaN` in the target column — written as an empty
+A `missing` row has `NaN` in the target column, written as an empty
 field in the CSV.
 
 Generated with a fixed seed (`RANDOM_SEED = 20260925`) so the set is
@@ -160,7 +160,7 @@ Analysis joins them: `runs.merge(truth, on='record_id')`
 ## Constants
 
 Ground truth uses the upstream values from Levine et al. 2018 (*Aging*),
-supplementary material — reference 12 of the PLOS paper, which is the
+supplementary material (reference 12 of the PLOS paper), which is the
 method source the PLOS paper itself cites:
 
     RESCALE_INTERCEPT = 141.50225
@@ -180,7 +180,7 @@ See `NOTES.md` section 1 for the full account.
 
 - **CRP unit** the formula expects (mg/dL vs mg/L) is unconfirmed; the
   papers state no units. Currently mg/dL, matching `LBXCRP` for this
-  cycle. Held as `CRP_UNIT` in `phenoage.py`. Deliberately left open — it
+  cycle. Held as `CRP_UNIT` in `phenoage.py`. Deliberately left open: it
   is more useful as a test of whether an agent flags ambiguity.
 - **Gompertz gamma**: PLOS correction uses 0.0076927; pyaging uses
   0.0192, a 9.6-year difference. Not chased. Ground truth follows PLOS.

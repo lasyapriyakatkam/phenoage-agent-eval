@@ -4,7 +4,7 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 
-# data — regenerate, don't commit
+# data: regenerate, don't commit
 data/raw/
 data/*.XPT
 data/ground_truth.csv
