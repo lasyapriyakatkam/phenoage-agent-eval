@@ -22,3 +22,6 @@ results/
 
 # Local execution logs
 runs/logs/
+
+# Shared demo results
+!runs/demo_shared.jsonl
