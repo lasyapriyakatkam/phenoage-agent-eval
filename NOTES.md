@@ -1,4 +1,4 @@
-# Project notes — ground truth
+# Project notes: ground truth
 
 Running record of decisions, findings and open questions on the
 retrieval/formula/ground-truth half of the project. Keep appending; the
@@ -23,7 +23,7 @@ connects the two. The correction supplies it:
 
     M = 1 - exp(-1.51714 * exp(xb) / 0.0076927)
 
-**This is not an edge case — the 2018 equation fails for every possible
+**This is not an edge case: the 2018 equation fails for every possible
 input.** `xb` is strongly negative for real people (roughly -8 to -12), so
 `1 - xb > 1`, its log is positive, and multiplying by -0.00553 gives a
 negative number. `ln` of a negative is undefined. An agent that actually
@@ -40,7 +40,7 @@ lymph 33, MCV 90, RDW 13, ALP 50, WBC 5.0, age 40):
 | next | ln(-0.0133) → **undefined** | -0.00553 x that = 4.69e-5 |
 | result | **crash** | **30.93 years** |
 
-(Using the upstream constants — see 1.4.)
+(Using the upstream constants; see 1.4.)
 
 ### 1.2 The undocumented coefficient change
 
@@ -53,7 +53,7 @@ coefficient**:
 | 2018 (e1002718) | 0.0195 |
 | 2019 correction (e1002760) | 0.1953 |
 
-Ratio is 10.02 — a decimal shift, i.e. a typesetting error in the
+Ratio is 10.02, a decimal shift, i.e. a typesetting error in the
 original, silently fixed.
 
 Effect on the same worked example:
@@ -65,7 +65,7 @@ Effect on the same worked example:
 
 **10.7 years, with no error signal.** Unlike the missing step, this one
 runs cleanly and returns a plausible number. This is the strongest
-silent-failure case available and it exists in the published record — it
+silent-failure case available and it exists in the published record. It
 did not have to be constructed.
 
 Implication for the retrieval stage: scoring should be per-coefficient,
@@ -115,13 +115,13 @@ Both PLOS papers print the final step as
 
     PhenoAge = 141.50 + ln[...] / 0.09165
 
-The method source they cite — Levine et al. 2018, *Aging*, reference 12 of
-the PLOS paper, supplementary material — gives
+The method source they cite (Levine et al. 2018, *Aging*, reference 12 of
+the PLOS paper, supplementary material) gives
 
     PhenotypicAge = 141.50225 + ln[...] / 0.090165
 
 `0.09165` is `0.090165` with a zero dropped. Same class of typesetting
-error as the 2018 glucose coefficient, in the same papers — but unlike the
+error as the 2018 glucose coefficient, in the same papers, but unlike the
 glucose coefficient, **this one was never corrected and is still wrong in
 the current published version.**
 
@@ -132,8 +132,8 @@ Ground truth uses the upstream constants, on the grounds that the PLOS
 paper itself defers to reference 12 for the method. The PLOS values are
 reported as a sensitivity rather than used.
 
-Do not cite third-party implementations (BioAge, pyaging) as justification
-— they agree with the upstream value, but popularity is not authority.
+Do not cite third-party implementations (BioAge, pyaging) as justification.
+They agree with the upstream value, but popularity is not authority.
 Cite reference 12.
 
 ### 1.5 Summary of defects found
@@ -153,7 +153,7 @@ third is still present in the paper as published today.
 
 ### 2.1 Cycle and files
 
-NHANES 2009-2010 (file suffix `_F`). Single cycle, not pooled — CRP
+NHANES 2009-2010 (file suffix `_F`). Single cycle, not pooled: CRP
 measurement changes across cycles (standard CRP in mg/dL before 2015,
 hsCRP in mg/L after), so pooling would introduce a unit discontinuity.
 
@@ -167,7 +167,7 @@ hsCRP in mg/L after), so pooling would introduce a unit discontinuity.
 
 Joined on `SEQN`.
 
-### 2.2 Units — no conversion in our code
+### 2.2 Units: no conversion in our code
 
 NHANES ships SI variants of the three markers that would otherwise need
 converting, so `build_ground_truth.py` performs no arithmetic on units:
@@ -200,7 +200,7 @@ Confirmed by the data: serum glucose had a maximum of 43.1 mmol/L, which
 is not a plausible fasting value. Fasting plasma glucose maxes at 20.8.
 
 Cost: N fell from 5,287 to 2,417, since GLU_F covers only the morning
-fasting subsample. Acceptable — the agent runs need hundreds of records,
+fasting subsample. Acceptable: the agent runs need hundreds of records,
 not thousands, and population fidelity matters more than row count.
 
 ### 2.4 Filtering
@@ -212,7 +212,7 @@ not thousands, and population fidelity matters more than row count.
 
 - Age capped at 79 because RIDAGEYR top-codes 80+ as 80. The paper handled
   85+ as a separate group.
-- Complete cases only. No imputation — what an agent does with missing
+- Complete cases only. No imputation: what an agent does with missing
   values is an experimental condition, so pre-solving it in the data would
   contaminate the measurement.
 
@@ -248,7 +248,7 @@ The original gate was "PhenoAgeAccel should centre near zero". It is not a
 valid test.
 
 `phenoage_accel` is the residual from regressing PhenoAge on chronological
-age, so its **mean is exactly zero by construction** — ours is 7.5e-14,
+age, so its **mean is exactly zero by construction**; ours is 7.5e-14,
 which only confirms the regression ran. The **median** is free to move,
 and with right-skewed residuals it is necessarily negative. Ours is -1.362
 with a skew of 3.94. A simulation with no unit error at all reproduces a
@@ -279,7 +279,7 @@ plausible ~10 inflates PhenoAge by roughly 54 years. That record's
 PhenoAge is 138.7.
 
 **Retained deliberately.** It is a naturally occurring impossible lab value
-that produces a confident, absurd answer with no error signal — precisely
+that produces a confident, absurd answer with no error signal, precisely
 the case `perturb.py` would otherwise have to construct.
 
 Checked the other eight markers for the same pattern (large gap between
@@ -291,7 +291,7 @@ pathology.
 
 ## 3. Open questions
 
-### 3.1 Rescale denominator — RESOLVED, see 1.4
+### 3.1 Rescale denominator: RESOLVED, see 1.4
 
 Settled against reference 12 (Levine et al. 2018, *Aging*, supplementary).
 Ground truth uses 141.50225 / 0.090165. The PLOS 0.09165 is a dropped zero
@@ -304,7 +304,7 @@ Remains worth mentioning to Ram as a result, not as a question.
 The formula's expected CRP unit is unconfirmed. The PLOS papers render
 their equations as images with bare variable names and state no units
 anywhere; the Methods text points to reference 12 for the method. Third-
-party calculators disagree with each other — some specify mg/dL, some
+party calculators disagree with each other: some specify mg/dL, some
 mg/L. Inside a natural log that is a factor-of-10 difference, shifting
 ln(CRP) by about 2.3 and xb by about 0.22.
 
@@ -313,12 +313,12 @@ Currently assuming mg/dL, which matches `LBXCRP` for this cycle. Held as
 
 **This ambiguity is itself useful**: it is a marker where the correct unit
 is genuinely unresolved in the public record, so what an agent does there
-— silently pick one, or flag the ambiguity — is a clean test.
+(silently pick one, or flag the ambiguity) is a clean test.
 
-### 3.2b Gompertz gamma — a fourth variant, not chased
+### 3.2b Gompertz gamma: a fourth variant, not chased
 
 The PLOS correction uses gamma = 0.0076927, giving lambda = 1.51714. The
-pyaging package uses gamma = 0.0192, giving lambda = 9.01416 — a ratio
+pyaging package uses gamma = 0.0192, giving lambda = 9.01416, a ratio
 lambda/gamma of 469.5 against the PLOS 197.2. On the worked example that
 produces 40.55 instead of 30.93, a 9.6-year difference.
 
@@ -342,7 +342,7 @@ the 2018/2019 trap may not spring at all.
 
 Planned controls, not yet implemented:
 
-- Log tool calls — no tool-use block means no retrieval occurred.
+- Log tool calls: no tool-use block means no retrieval occurred.
 - A closed-book condition with no tools, as a pure-memorisation baseline.
 - A counterfactual document with a coefficient altered to a plausible
   wrong value. If the agent reports the altered value it read the
@@ -350,7 +350,7 @@ Planned controls, not yet implemented:
   strongest test and doubles as the control the requirements ask for.
 
 Terminology note: write "memorisation" or "training-data contamination",
-not "recall" — recall is TP/(TP+FN) and a reader will parse it as the
+not "recall", because recall is TP/(TP+FN) and a reader will parse it as the
 metric.
 
 ---
@@ -358,7 +358,7 @@ metric.
 ## 3A. Pilot findings (20 runs, closed book)
 
 20 records, `gpt-6-luna`, condition `hidden-tool-clean`, `doc_id =
-closed_book` — no document supplied. Code interpreter available and used
+closed_book`, so no document was supplied. Code interpreter available and used
 on every call. All numbers below use all 20 answers; see 3A.5 for why
 that needed recovering.
 
@@ -374,12 +374,12 @@ that needed recovering.
 | code tool used | 20 of 20 |
 
 Bimodal: the model is either exactly right or wrong by years, with almost
-nothing in between. Report the exact-rate and tail-rates, not MAE — MAE
+nothing in between. Report the exact-rate and tail-rates, not MAE. MAE
 here is set by two or three records and will swing with sample size.
 
 ### 3A.2 Contamination is confirmed
 
-A median absolute error of 0.016 years — about six days — with no
+A median absolute error of 0.016 years (about six days) with no
 document in context means the model reproduces the formula from memory.
 Section 3.4 listed this as a risk; it is now established for this model.
 
@@ -426,14 +426,14 @@ answer matched the code's output to the decimal. Execution was faithful;
 the formula written into the code was wrong.
 
 So "does it run code or guess" is the wrong question for this model. It
-always runs code. The question is whether the code is right — which moves
+always runs code. The question is whether the code is right, which moves
 the failure from execution back into retrieval, specifically into what
 the model remembers about the mortality step.
 
 51672 is worth singling out. It is the only run where the model visibly
 struggled: seven code cells, including sweeps over test values. Its first
 attempt returned 163.9 for a 27-year-old, so it appears to have noticed
-something was wrong — and then settled on a different wrong version. The
+something was wrong, and then settled on a different wrong version. The
 worst error in the set, from the most effort, reported with no hedging.
 
 ### 3A.5 Parser drops 16 of 20 answers
@@ -494,7 +494,7 @@ Four signatures from 3A.3 are now in `analyze.py` alongside the
 published-defect and unit-error ones: `lambda_applied_twice`,
 `gamma_sign_flipped`, `fabricated_mortality`, `log_m_not_log_1m`. All six
 pilot outliers attribute correctly. The full run will label these
-automatically, and anything new will come back `unexplained` — which is
+automatically, and anything new will come back `unexplained`, which is
 the signal to go and read the code again.
 
 ### 3A.8 Corrected hypotheses
