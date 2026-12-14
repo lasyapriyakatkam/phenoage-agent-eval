@@ -6,9 +6,13 @@ give mostly 2s and 3s; a pile-up at 0 means some records fail every time.
 
 Run after analyze.py:  python repeat_variation.py
 """
+from pathlib import Path
+
 import pandas as pd
 
-d = pd.read_csv('../results/per_run.csv')
+ROOT = Path(__file__).resolve().parent.parent
+
+d = pd.read_csv(ROOT / "results" / "per_run.csv")
 r = d[(d.doc_id == 'closed_book') & (d.perturbation == 'none')
       & (d.dataset == 'eval_sample')].copy()
 rep = r.loc[r.block_id == 6, 'record_id'].unique()

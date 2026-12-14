@@ -7,9 +7,14 @@ and for warning language, then sorts each unparsed run into
   value, no warning    a number stated plainly -- possible silent failure
 """
 import re
+from pathlib import Path
+
 import pandas as pd
 
-d = pd.read_csv('../results/per_run.csv')
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS = ROOT / "results"
+
+d = pd.read_csv(RESULTS / "per_run.csv")
 miss = d[~d.answer_available].copy()
 
 NUM = r'([-−]?\d+(?:\.\d+)?)'
@@ -42,5 +47,5 @@ for r in silent.itertuples():
     print('   ', str(r.raw_response)[:300].replace('\n', ' '))
     print()
 
-miss.to_csv('../results/unparsed_audit.csv', index=False)
-print('wrote ../results/unparsed_audit.csv')
+miss.to_csv(RESULTS / "unparsed_audit.csv", index=False)
+print(f"wrote {RESULTS / 'unparsed_audit.csv'}")

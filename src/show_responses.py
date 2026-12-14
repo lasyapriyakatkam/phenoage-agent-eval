@@ -1,13 +1,17 @@
 """Print sample raw responses and generated code for groups worth reading."""
 import json
+from pathlib import Path
+
 import pandas as pd
 
+ROOT = Path(__file__).resolve().parent.parent
+
 runs = {}
-for line in open('../runs/full_experiment_shared.jsonl'):
+for line in open(ROOT / "runs" / "full_experiment_shared.jsonl"):
     if line.strip():
         r = json.loads(line)
         runs[r['run_id']] = r
-per = pd.read_csv('../results/per_run.csv')
+per = pd.read_csv(ROOT / "results" / "per_run.csv")
 
 def show(rows, title, n=3):
     print('=' * 80)
